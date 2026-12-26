@@ -198,7 +198,7 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                     // 3.25：上面收紧 12→4dp（标题与胶囊间空隙显得太大）；下边保 12dp，
                     // 不破坏圆角安全区。
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                     ) {
                     // 1.92：精搜/繁简两开关改成一排两个胶囊，各自点按开关（选中=开）。
                     Row(
@@ -213,6 +213,8 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                                 SearchSettings.setExactMatchEnabled(exactMatch)
                             },
                             modifier = Modifier.weight(1f),
+                            fontSize = 12.sp,
+                            horizontalPadding = 6.dp,
                         )
                         SearchToggleCapsule(
                             text = "繁简搜",
@@ -222,12 +224,16 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                                 SearchSettings.setKeywordT2sEnabled(keywordT2s)
                             },
                             modifier = Modifier.weight(1f),
+                            fontSize = 12.sp,
+                            horizontalPadding = 6.dp,
                         )
                         SearchToggleCapsule(
                             text = "屏蔽搜",
                             checked = blockedTypes.isNotEmpty(),
                             onToggle = { blockedSheetOpen = true },
                             modifier = Modifier.weight(1f),
+                            fontSize = 12.sp,
+                            horizontalPadding = 6.dp,
                         )
                     }
                     }
@@ -257,37 +263,25 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                             Text(stringResource(R.string.dialog_positive))
                         }
                     }
-                    counts.forEach { (type, count) ->
-                        val isBlocked = type in blockedTypes
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        counts.forEach { (type, count) ->
+                            val isBlocked = type in blockedTypes
+                            SearchToggleCapsule(
+                                text = "$type $count",
+                                checked = isBlocked,
+                                onToggle = {
                                     val next = if (isBlocked) blockedTypes - type else blockedTypes + type
                                     blockedTypes = next
                                     SearchSettings.setBlockedSearchTypes(next)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            androidx.compose.material3.Checkbox(
-                                checked = isBlocked,
-                                onCheckedChange = { checked ->
-                                    val next = if (checked) blockedTypes + type else blockedTypes - type
-                                    blockedTypes = next
-                                    SearchSettings.setBlockedSearchTypes(next)
+                                    // 类型屏蔽变化后清搜索源缓存，否则搜索设置里的站点数/勾选范围不刷新
+                                    runCatching { com.github.tvbox.osc.api.ApiConfig.get().invalidateSearchSourceList() }
                                 },
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = type,
-                                style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${count} 个源",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                horizontalPadding = 6.dp,
                             )
                         }
                     }
