@@ -263,8 +263,11 @@ class SearchViewModel : ViewModel() {
         val home = ApiConfig.get().getHomeSourceBean()
         val checked = checkedSources
         // 可搜 + 勾选范围；只首页源置顶（同步昏黄）
+        // 屏蔽搜：被屏蔽的类型（网页/小程序）不参与全局搜索
+        val blockedTypes = SearchSettings.blockedSearchTypes()
         val sources = ApiConfig.get().getSourceBeanList()
             .filter { it.isSearchable() && (checked == null || checked.containsKey(it.key)) }
+            .filter { com.github.tvbox.osc.api.SourceManageStore.tagOf(it) !in blockedTypes }
             .sortedBy { it.key != home.key }
         arriveSeq = 0
         results.value = sources.map { SourceResult(it.key.orEmpty(), it.name.orEmpty(), ResultState.Pending, emptyList()) }
