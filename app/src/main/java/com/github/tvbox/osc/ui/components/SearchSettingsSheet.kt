@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -72,6 +73,8 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
     val homeLayout by HomeSettings.layoutFlow.collectAsStateWithLifecycle()
     var exactMatch by remember { mutableStateOf(SearchSettings.isExactMatchEnabled()) }
     var keywordT2s by remember { mutableStateOf(SearchSettings.isKeywordT2sEnabled()) }
+    var blockedTypes by remember { mutableStateOf(SearchSettings.blockedSearchTypes()) }
+    var blockedSheetOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val visibleSources = remember(query, sources) {
         val keyword = query.trim()
@@ -192,8 +195,10 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                     // 2.43：卡片没内边距，两排胶囊贴着卡片圆角（32dp），角上的胶囊
                     // 外角会被卡片圆角裁掉（缺角），不限的“限”也被裁掉半边；
                     // 加内边距把胶囊收进圆角里。
+                    // 3.25：上面收紧 12→4dp（标题与胶囊间空隙显得太大）；下边保 12dp，
+                    // 不破坏圆角安全区。
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                     ) {
                     // 1.92：精搜/繁简两开关改成一排两个胶囊，各自点按开关（选中=开）。
                     Row(
@@ -218,8 +223,87 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                             },
                             modifier = Modifier.weight(1f),
                         )
+                        SearchToggleCapsule(
+                            text = "屏蔽搜",
+                            checked = blockedTypes.isNotEmpty(),
+                            onToggle = { blockedSheetOpen = true },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     }
+                }
+            }
+            if (blockedSheetOpen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp),
+                ) {
+                    val allTypes = listOf("网页", "小程序")
+                    val sources = ApiConfig.get().getSourceBeanList()
+                    val counts = allTypes.map { t ->
+                        t to sources.count { com.github.tvbox.osc.api.SourceManageStore.tagOf(it) == t }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "屏蔽搜",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { blockedSheetOpen = false }) {
+                            Text(stringResource(R.string.dialog_positive))
+                        }
+                    }
+                    counts.forEach { (type, count) ->
+                        val isBlocked = type in blockedTypes
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val next = if (isBlocked) blockedTypes - type else blockedTypes + type
+                                    blockedTypes = next
+                                    SearchSettings.setBlockedSearchTypes(next)
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = isBlocked,
+                                onCheckedChange = { checked ->
+                                    val next = if (checked) blockedTypes + type else blockedTypes - type
+                                    blockedTypes = next
+                                    SearchSettings.setBlockedSearchTypes(next)
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = type,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${count} 个源",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val totalAffected = counts.filter { it.first in blockedTypes }.sumOf { it.second }
+                    Text(
+                        text = "已屏蔽的类型不会参与全局搜索",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        text = "已屏蔽 ${blockedTypes.size} 个类型，影响 ${totalAffected} 个源",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
             }
             Row(
