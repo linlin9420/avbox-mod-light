@@ -1061,10 +1061,10 @@ class ApiConfig private constructor() {
             val list = ArrayList<SourceBean>()
             for (bean in sourceBeanList.values) {
                 // 2.59：屏蔽源不参与搜索
-                // 屏蔽搜：被屏蔽的类型（网页/小程序）同样不进搜索源列表，
-                // 否则搜索设置里的站点总数/勾选范围与实际搜索范围不一致（数值看着没变）。
+                // 屏蔽搜：被屏蔽的类型（网页/小程序）同样不进搜索源列表。
+                // 统一走 shouldBlockSearch（三层兜底），与站点列表/实际搜索口径完全一致。
                 if (bean.isSearchable() && !SourceManageStore.isBlocked(bean.key) &&
-                    !SearchSettings.isTypeSearchBlocked(SourceManageStore.tagOf(bean))
+                    !SourceManageStore.shouldBlockSearch(bean, SearchSettings.blockedSearchTypes())
                 ) {
                     list.add(bean)
                 }
