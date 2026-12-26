@@ -15,6 +15,9 @@ object SearchSettings {
     private const val KEY_EMPTY_SOURCES = "search_sources_empty"
     /** 关键词繁转简后再搜，默认开 */
     private const val KEY_T2S = "search_keyword_t2s"
+    /** 屏蔽搜：被屏蔽的类型不参与全局搜索（网页/小程序），默认两个都屏蔽 */
+    private const val KEY_BLOCKED_TYPES = "search_blocked_types"
+    private const val DEFAULT_BLOCKED_TYPES = "网页\n小程序"
     /** 单站超时秒数，默认 30（与昏黄 TIMEOUT_SEARCH 一致） */
     private const val KEY_TIMEOUT_SEC = "search_timeout_sec"
     private const val DEFAULT_TIMEOUT_SEC = 30
@@ -30,6 +33,18 @@ object SearchSettings {
     fun setKeywordT2sEnabled(enabled: Boolean) {
         KV.put(KEY_T2S, enabled)
     }
+
+    /** 屏蔽搜：当前被屏蔽的源类型（网页 / 小程序），默认两个都屏蔽。 */
+    fun blockedSearchTypes(): Set<String> =
+        KV.get(KEY_BLOCKED_TYPES, DEFAULT_BLOCKED_TYPES)
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    fun setBlockedSearchTypes(types: Set<String>) {
+        KV.put(KEY_BLOCKED_TYPES, types.joinToString("\n"))
+    }
+
+    /** 屏蔽搜：该类型的源是否参与全局搜索。 */
+    fun isTypeSearchBlocked(type: String): Boolean = type in blockedSearchTypes()
 
     fun searchTimeoutSec(): Int =
         KV.get(KEY_TIMEOUT_SEC, DEFAULT_TIMEOUT_SEC).coerceIn(5, 120)
