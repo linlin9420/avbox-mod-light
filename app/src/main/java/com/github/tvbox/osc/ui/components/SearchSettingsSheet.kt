@@ -68,14 +68,25 @@ private val SourceCardShapeRight = RoundedCornerShape(
 
 @Composable
 fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
-    val sources = remember { ApiConfig.get().getSourceBeanList().filter(SourceBean::isSearchable) }
-    val allKeys = remember(sources) { sources.map { it.key.orEmpty() }.toSet() }
     val homeLayout by HomeSettings.layoutFlow.collectAsStateWithLifecycle()
     var exactMatch by remember { mutableStateOf(SearchSettings.isExactMatchEnabled()) }
     var keywordT2s by remember { mutableStateOf(SearchSettings.isKeywordT2sEnabled()) }
     var blockedTypes by remember { mutableStateOf(SearchSettings.blockedSearchTypes()) }
     var blockedSheetOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    // 修复：搜索设置里的站点列表必须用"可搜索源"（已过滤源级屏蔽 + 类型屏蔽），
+    // 而不是全部源；并以 blockedTypes 作 key，屏蔽类型变化时重新计算，
+    // 否则"已选 X/Y"里的 Y 永远是全部源数量（447），看起来屏蔽没生效。
+    val sources = remember(blockedTypes) {
+        // 直接用全部源自行过滤，避免依赖 ApiConfig.getSearchSourceBeanList() 的内部缓存，
+        // 保证类型屏蔽变化后立即反映到站点列表与"已选 X/Y"。
+        ApiConfig.get().getSourceBeanList().filter { bean ->
+            bean.isSearchable() &&
+                !com.github.tvbox.osc.api.SourceManageStore.isBlocked(bean.key) &&
+                com.github.tvbox.osc.api.SourceManageStore.tagOf(bean) !in blockedTypes
+        }
+    }
+    val allKeys = remember(sources) { sources.map { it.key.orEmpty() }.toSet() }
     val visibleSources = remember(query, sources) {
         val keyword = query.trim()
         if (keyword.isEmpty()) {
@@ -88,12 +99,14 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
             }
         }
     }
-    var selected by remember {
+    var selected by remember(allKeys) {
         val selection = SearchSettings.currentSelection()
         mutableStateOf(
             when {
                 selection == null -> allKeys
                 selection.isEmpty() -> emptySet()
+                // 屏蔽类型后 allKeys 变小，已选的 key 里可能有已被屏蔽的，过滤掉；
+                // 全被过滤光时视为"全选当前的 allKeys"，避免显示 0/306。
                 else -> selection.filter { it in allKeys }.toSet().ifEmpty { allKeys }
             },
         )
@@ -114,7 +127,9 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
 
     AVBoxBottomSheet(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.search_settings),
+        // 3.x：搜索设置标题移到 headerContent 自己渲染，以便精确控制它与下方胶囊的间距
+        // （原 title 参数由 BottomSheet 内部渲染，bottom padding 固定 8dp，间隙偏大）。
+        title = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         headerContent = {
             Text(
@@ -131,7 +146,7 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp),
             ) {
                 SearchToggleCapsule(
                     text = stringResource(R.string.search_layout_horizontal),
@@ -182,6 +197,13 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                     horizontalPadding = 6.dp,
                 )
             }
+            // 3.x：搜索设置标题（原 title 参数移到这里），bottom=0 让它与下方胶囊紧凑贴合
+            Text(
+                text = stringResource(R.string.search_settings),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp),
+            )
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -198,7 +220,7 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                     // 3.25：上面收紧 12→4dp（标题与胶囊间空隙显得太大）；下边保 12dp，
                     // 不破坏圆角安全区。
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 0.dp),
                     ) {
                     // 1.92：精搜/繁简两开关改成一排两个胶囊，各自点按开关（选中=开）。
                     Row(
@@ -243,12 +265,13 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
+                        .padding(top = 4.dp, bottom = 4.dp),
                 ) {
                     val allTypes = listOf("网页", "小程序")
-                    val sources = ApiConfig.get().getSourceBeanList()
+                    // 统计各类型源总数用"全部可搜源"，不受屏蔽影响，才能显示真实数量
+                    val allSourcesForCount = ApiConfig.get().getSourceBeanList().filter(SourceBean::isSearchable)
                     val counts = allTypes.map { t ->
-                        t to sources.count { com.github.tvbox.osc.api.SourceManageStore.tagOf(it) == t }
+                        t to allSourcesForCount.count { com.github.tvbox.osc.api.SourceManageStore.tagOf(it) == t }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
