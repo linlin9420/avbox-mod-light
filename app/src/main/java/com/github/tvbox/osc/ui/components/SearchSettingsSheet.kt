@@ -74,19 +74,23 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
     var blockedTypes by remember { mutableStateOf(SearchSettings.blockedSearchTypes()) }
     var blockedSheetOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    // 修复：搜索设置里的站点列表必须用"可搜索源"（已过滤源级屏蔽 + 类型屏蔽），
-    // 而不是全部源；并以 blockedTypes 作 key，屏蔽类型变化时重新计算，
-    // 否则"已选 X/Y"里的 Y 永远是全部源数量（447），看起来屏蔽没生效。
-    val sources = remember(blockedTypes) {
-        // 直接用全部源自行过滤，避免依赖 ApiConfig.getSearchSourceBeanList() 的内部缓存，
-        // 保证类型屏蔽变化后立即反映到站点列表与"已选 X/Y"。
-        ApiConfig.get().getSourceBeanList().filter { bean ->
-            bean.isSearchable() &&
-                !com.github.tvbox.osc.api.SourceManageStore.isBlocked(bean.key) &&
-                com.github.tvbox.osc.api.SourceManageStore.tagOf(bean) !in blockedTypes
-        }
+    // 修复：搜索站点列表必须排除被屏蔽的类型（网页/小程序）。
+    // 双保险：
+    //  1) blockedCategoryOf 独立判定（不受 tagOf 的"py 优先"陷阱影响）
+    //  2) 同时保留 tagOf 兜底，任一命中即排除
+    // 不用 remember 缓存，每次重组重算，杜绝"已选 447/447"不刷新。
+    val allSources = ApiConfig.get().getSourceBeanList()
+    val sources = allSources.filter { bean ->
+        bean.isSearchable() &&
+            !com.github.tvbox.osc.api.SourceManageStore.isBlocked(bean.key) &&
+            !com.github.tvbox.osc.api.SourceManageStore.shouldBlockSearch(bean, blockedTypes)
     }
-    val allKeys = remember(sources) { sources.map { it.key.orEmpty() }.toSet() }
+    val allKeys = sources.map { it.key.orEmpty() }.toSet()
+    android.util.Log.i(
+        "AVBOX_SEARCH",
+        "blockedTypes=$blockedTypes sources=${sources.size} allKeys=${allKeys.size} " +
+            "total=${allSources.size} searchable=${allSources.count { it.isSearchable() }}",
+    )
     val visibleSources = remember(query, sources) {
         val keyword = query.trim()
         if (keyword.isEmpty()) {
@@ -268,10 +272,13 @@ fun SearchSettingsSheet(onDismiss: () -> Unit, onSelectionChanged: () -> Unit) {
                         .padding(top = 4.dp, bottom = 4.dp),
                 ) {
                     val allTypes = listOf("网页", "小程序")
-                    // 统计各类型源总数用"全部可搜源"，不受屏蔽影响，才能显示真实数量
+                    // 统计各类型源总数：用统一入口 shouldBlockSearch 分别对单类型判断，
+                    // 保证统计口径与过滤完全一致（含三层兜底）。
+                    val store = com.github.tvbox.osc.api.SourceManageStore
                     val allSourcesForCount = ApiConfig.get().getSourceBeanList().filter(SourceBean::isSearchable)
                     val counts = allTypes.map { t ->
-                        t to allSourcesForCount.count { com.github.tvbox.osc.api.SourceManageStore.tagOf(it) == t }
+                        val single = setOf(t)
+                        t to allSourcesForCount.count { bean -> store.shouldBlockSearch(bean, single) }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
