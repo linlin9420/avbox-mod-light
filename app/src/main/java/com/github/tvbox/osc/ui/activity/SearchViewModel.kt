@@ -263,12 +263,27 @@ class SearchViewModel : ViewModel() {
         val home = ApiConfig.get().getHomeSourceBean()
         val checked = checkedSources
         // 可搜 + 勾选范围；只首页源置顶（同步昏黄）
-        // 屏蔽搜：被屏蔽的类型（网页/小程序）不参与全局搜索
+        // 屏蔽搜：被屏蔽的类型（网页/小程序）不参与全局搜索。
+        // 双保险：blockedCategoryOf 独立判定 + tagOf 兜底，任一命中即跳过，
+        // 确保 hk:// 小程序、type==3 网页源即使 tagOf 误判也一定被排除。
         val blockedTypes = SearchSettings.blockedSearchTypes()
+        val store = com.github.tvbox.osc.api.SourceManageStore
         val sources = ApiConfig.get().getSourceBeanList()
             .filter { it.isSearchable() && (checked == null || checked.containsKey(it.key)) }
-            .filter { com.github.tvbox.osc.api.SourceManageStore.tagOf(it) !in blockedTypes }
+            .filter { bean -> !store.shouldBlockSearch(bean, blockedTypes) }
             .sortedBy { it.key != home.key }
+        val allBeans = ApiConfig.get().getSourceBeanList()
+        var miniCnt = 0
+        var webCnt = 0
+        for (b in allBeans) {
+            val t = store.tagOf(b)
+            if (t == "\u5c0f\u7a0b\u5e8f") miniCnt++
+            if (t == "\u7f51\u9875") webCnt++
+        }
+        android.util.Log.i(
+            "AVBOX_SEARCH",
+            "SEARCH blockedTypes=$blockedTypes used=${sources.size} all=${allBeans.size} mini=$miniCnt web=$webCnt",
+        )
         arriveSeq = 0
         results.value = sources.map { SourceResult(it.key.orEmpty(), it.name.orEmpty(), ResultState.Pending, emptyList()) }
         sitesEmpty.value = sources.isEmpty()
