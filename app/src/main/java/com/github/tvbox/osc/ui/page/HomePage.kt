@@ -1235,6 +1235,7 @@ private fun SourcePickerContent(
     var query by remember { mutableStateOf("") }
     var columns by remember { mutableStateOf(Prefers.getInt(PREF_SOURCE_COLUMNS, 1).coerceIn(1, 3)) }
     var blockedFolders by remember { mutableStateOf(loadBlockedFolders()) }
+    var blockedTypes by remember { mutableStateOf(com.github.tvbox.osc.net.SearchSettings.blockedSearchTypes()) }
     var selectedFolder by remember { mutableStateOf<String?>(null) }
     var folderBlockOpen by remember { mutableStateOf(false) }
     var multiSelect by remember { mutableStateOf(false) }
@@ -1285,7 +1286,7 @@ private fun SourcePickerContent(
         val order = listOf("py", "js", "xbpq", "xyq", "网页", "小程序", "采集", "T4", "在线")
         order.filter { it in tags }
     }
-    val filtered = remember(searched, selectedFolder, blockedFolders, selectedTag, favKeys, blockedKeys) {
+    val filtered = remember(searched, selectedFolder, blockedFolders, blockedTypes, selectedTag, favKeys, blockedKeys) {
         val base = if (selectedTag == "已屏蔽") {
             com.github.tvbox.osc.api.ApiConfig.get().getSourceBeanList()
                 .filter { it.key in blockedKeys }
@@ -1295,7 +1296,7 @@ private fun SourcePickerContent(
                 // 2.89：网页/小程序按类型屏蔽，文件夹按文件夹名屏蔽。
                 val typeTag = com.github.tvbox.osc.api.SourceManageStore.tagOf(bean)
                 (folder == null || folder !in blockedFolders) &&
-                    !((typeTag == "网页" || typeTag == "小程序") && typeTag in blockedFolders) &&
+                    !(typeTag in blockedTypes) &&
                     (selectedFolder == null || folder == selectedFolder) &&
                     (selectedTag == null || selectedTag == "收藏" && bean.key in favKeys ||
                         selectedTag != "收藏" &&
@@ -1506,7 +1507,7 @@ private fun SourcePickerContent(
                     },
                 )
             }
-            items(folderCounts.filter { it.first !in blockedFolders }) { entry ->
+            items(folderCounts.filter { it.first !in blockedFolders && it.first !in blockedTypes }) { entry ->
                 SourceFolderChip(
                     text = entry.first,
                     selected = selectedFolder == entry.first,
@@ -1515,7 +1516,8 @@ private fun SourcePickerContent(
             }
             items(tagOptions.filter { tag ->
                 folderCounts.none { it.first.equals(tag, ignoreCase = true) } &&
-                    tag !in blockedFolders
+                    tag !in blockedFolders &&
+                    tag !in blockedTypes
             }) { tag ->
                 SourceFolderChip(
                     text = tag,
@@ -1798,25 +1800,29 @@ private fun SourcePickerContent(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             ) {
                 items(blockCounts) { entry ->
-                    val blocked = entry.first in blockedFolders
+                    val isTypeRow = entry.first == "网页" || entry.first == "小程序"
+                    val blocked = if (isTypeRow) entry.first in blockedTypes else entry.first in blockedFolders
+                    val onToggle: (Boolean) -> Unit = { checked ->
+                        if (isTypeRow) {
+                            val next = if (checked) blockedTypes + entry.first else blockedTypes - entry.first
+                            blockedTypes = next
+                            com.github.tvbox.osc.net.SearchSettings.setBlockedSearchTypes(next)
+                        } else {
+                            val next = if (checked) blockedFolders + entry.first else blockedFolders - entry.first
+                            blockedFolders = next
+                            saveBlockedFolders(next)
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                val updated = if (blocked) blockedFolders - entry.first else blockedFolders + entry.first
-                                blockedFolders = updated
-                                saveBlockedFolders(updated)
-                            }
+                            .clickable { onToggle(!blocked) }
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
                             checked = blocked,
-                            onCheckedChange = { checked ->
-                                val updated = if (checked) blockedFolders + entry.first else blockedFolders - entry.first
-                                blockedFolders = updated
-                                saveBlockedFolders(updated)
-                            },
+                            onCheckedChange = { checked -> onToggle(checked) },
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -2404,12 +2410,24 @@ private fun folderCountsOf(sources: List<SourceBean>): List<Pair<String, Int>> =
 
 // Panel-level folder hiding only: stored in the panel's own Prefers keys,
 // never touches the generator's settings or the config itself.
-private fun loadBlockedFolders(): Set<String> =
-    Prefers.getString(PREF_BLOCKED_FOLDERS)
+private fun loadBlockedFolders(): Set<String> {
+    val raw = Prefers.getString(PREF_BLOCKED_FOLDERS)
         .split('\n')
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .toSet()
+    // 迁移：旧数据把「网页」「小程序」也混在 blockedFolders 里；
+    // 现在这两类改由 SearchSettings.blockedSearchTypes() 管（与搜索设置共享）。
+    val legacyTypes = raw.filter { it == "网页" || it == "小程序" }
+    if (legacyTypes.isNotEmpty()) {
+        val merged = com.github.tvbox.osc.net.SearchSettings.blockedSearchTypes() + legacyTypes
+        com.github.tvbox.osc.net.SearchSettings.setBlockedSearchTypes(merged)
+        val cleaned = raw - legacyTypes.toSet()
+        Prefers.put(PREF_BLOCKED_FOLDERS, cleaned.joinToString("\n"))
+        return cleaned
+    }
+    return raw
+}
 
 private fun saveBlockedFolders(folders: Set<String>) {
     Prefers.put(PREF_BLOCKED_FOLDERS, folders.joinToString("\n"))
